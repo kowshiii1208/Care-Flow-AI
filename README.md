@@ -5,37 +5,48 @@
 CareFlow AI is an operational hospital demand forecasting and capacity intelligence platform built for the **MediQuest AI 2027** hackathon. It helps hospital administrators anticipate upcoming department-level patient demand, identify potential OPD/bed/staffing shortfalls early, and evaluate human-approved operational actions.
 
 > [!IMPORTANT]
-> **Operational Scope & Simulation Notice:** CareFlow AI is strictly an **operational planning** tool. It does **not** perform medical diagnosis, clinical triage, treatment recommendations, or individual patient disease prediction. All Phase 1 datasets are **synthetic (`is_simulated = true`)** and must never be presented as real clinical or hospital records.
+> **Operational Scope & Simulation Notice:** CareFlow AI is strictly an **operational planning** tool. It does **not** perform medical diagnosis, clinical triage, treatment recommendations, or individual patient disease prediction. All current datasets are **synthetic (`is_simulated = true`)** and must never be presented as real clinical or hospital records.
 
 ---
 
-## Key Capabilities (Roadmap & Current Status)
+## Live Deployment
 
-- **Phase 1 (Implemented):**
-  - Monorepo architecture & technical specification
+- **Live Web App (Railway):** https://careflow-ai-production-04d8d7de.up.railway.app
+- **Interactive API Docs (OpenAPI / Swagger):** https://careflow-ai-production-04d8d7de.up.railway.app/docs
+- **Health Check:** https://careflow-ai-production-04d8d7de.up.railway.app/api/v1/health
+
+---
+
+## Key Capabilities (Current Status)
+
+- **Phase 1 — Data & Forecasting (Implemented):**
   - Configurable synthetic hospital demand generator (`is_simulated = true` on every record)
-  - Chronological train/validation/test evaluation framework (zero data leakage)
-  - Forecasting baselines (Historical Average, Moving Average) & SARIMAX with exogenous calendar/environmental signals and uncertainty intervals
-  - Automated `pytest` suite verifying data integrity, leakage prevention, and model evaluation
-- **Phase 2 (Planned):** XGBoost comparison, Capacity Gap Analyzer, Early Warning System, Transparent Rule-Based Recommendation Engine, FastAPI + PostgreSQL persistence
-- **Phase 3 (Planned):** React + TypeScript + Tailwind CSS enterprise dashboard & interactive analytics/reporting
+  - Chronological `train/validation/test` evaluation framework (zero data leakage)
+  - Forecasting baselines (`HistoricalAverageForecaster`, `MovingAverageForecaster`) & `SarimaxForecaster` with uncertainty intervals
+- **Phase 2 & 3 — Capacity Intelligence, Backend & UI (Implemented):**
+  - Workforce-constrained `CapacityAnalyzer`, canonical `EarlyWarningSystem` (heuristic severity + false-alarm tracking), and transparent rule-based `RecommendationEngine`
+  - FastAPI REST API (`/api/v1/*`) + SQLAlchemy persistence (SQLite local fallback, `DATABASE_URL` ready for PostgreSQL)
+  - React + TypeScript + Tailwind CSS dashboard (`Executive Dashboard`, `Demand Forecasting`, `Seasonal Intelligence`, `Capacity & Warnings`, `Recommendations`, `Benchmarks & Reports`)
+- **Phase 4 & 4A — Technical Audit & Decision Intelligence (Implemented):**
+  - Global date consistency, transparent expected/upper-95 gap & safety-buffer math, and workforce headroom constraints
+- **Gate 2 (Planned):** Leakage-free `XGBoost` forecaster benchmark, managed PostgreSQL + Docker Compose setup, and admin authentication
 
 ---
 
 ## Repository Structure
 
 ```text
-mediQuest/ (CareFlow-AI root)
+Care-Flow-AI/
 ├── backend/
 │   ├── app/
-│   │   ├── api/               # FastAPI route handlers (Phase 2)
-│   │   ├── database/          # SQLAlchemy & PostgreSQL/SQLite config (Phase 2)
+│   │   ├── api/               # FastAPI route handlers
+│   │   ├── database/          # SQLAlchemy & PostgreSQL/SQLite config
 │   │   ├── forecasting/       # Synthetic generator, baselines, SARIMAX, evaluation
-│   │   ├── models/            # ORM models (Phase 2)
-│   │   ├── recommendations/   # Rule-based operational engine (Phase 2)
-│   │   ├── schemas/           # Pydantic schemas (Phase 2)
-│   │   └── services/          # Capacity intelligence & business services (Phase 2)
-│   ├── tests/                 # Automated pytest suite
+│   │   ├── models/            # ORM models
+│   │   ├── recommendations/   # Transparent rule-based operational engine
+│   │   ├── schemas/           # Pydantic schemas
+│   │   └── services/          # Capacity analyzer, warnings & data caching
+│   ├── tests/                 # Automated pytest suite (25 tests)
 │   └── requirements.txt       # Python dependencies
 ├── data/
 │   └── synthetic/             # Generated synthetic CSVs & metadata (gitignored outputs)
@@ -43,9 +54,14 @@ mediQuest/ (CareFlow-AI root)
 │   ├── PROJECT_SPEC.md        # Functional & non-functional requirements
 │   ├── SYSTEM_ARCHITECTURE.md # Component, ML, API, and DB architecture
 │   ├── DATA_DICTIONARY.md     # Synthetic schema, units, and DB tables
-│   └── DEVELOPMENT_ROADMAP.md # Phased delivery milestones
-├── frontend/                  # React + TypeScript + Tailwind app (Phase 3)
+│   ├── DEVELOPMENT_ROADMAP.md # Phased delivery milestones
+│   ├── PHASE4_TECHNICAL_AUDIT.md
+│   └── PHASE4A_VALIDATION.md
+├── frontend/                  # React + TypeScript + Tailwind app
 ├── scripts/                   # CLI utilities for data generation & model benchmarking
+├── Dockerfile                 # Multi-stage production container (Vite + FastAPI)
+├── railway.toml               # Railway deployment config
+├── render.yaml                # Render Blueprint config
 ├── .gitignore
 └── README.md
 ```
@@ -54,10 +70,12 @@ mediQuest/ (CareFlow-AI root)
 
 ## Documentation
 
-- [Project Specification](file:///c:/Users/kowsh/OneDrive/Desktop/mediQuest/docs/PROJECT_SPEC.md)
-- [System Architecture](file:///c:/Users/kowsh/OneDrive/Desktop/mediQuest/docs/SYSTEM_ARCHITECTURE.md)
-- [Data Dictionary](file:///c:/Users/kowsh/OneDrive/Desktop/mediQuest/docs/DATA_DICTIONARY.md)
-- [Development Roadmap](file:///c:/Users/kowsh/OneDrive/Desktop/mediQuest/docs/DEVELOPMENT_ROADMAP.md)
+- [Project Specification](docs/PROJECT_SPEC.md)
+- [System Architecture](docs/SYSTEM_ARCHITECTURE.md)
+- [Data Dictionary](docs/DATA_DICTIONARY.md)
+- [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md)
+- [Phase 4 Technical Audit](docs/PHASE4_TECHNICAL_AUDIT.md)
+- [Phase 4A Validation Report](docs/PHASE4A_VALIDATION.md)
 
 ---
 
