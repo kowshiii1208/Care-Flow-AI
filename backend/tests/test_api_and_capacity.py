@@ -252,6 +252,24 @@ def test_api_date_warning_consistency_and_persistence() -> None:
         alerts = client.get("/api/v1/alerts").json()
         cap = client.get("/api/v1/capacity").json()
         fc = client.get("/api/v1/forecasts?department=General%20Medicine&model=sarimax&horizon=14").json()
+        fc_xgb = client.get("/api/v1/forecasts?department=General%20Medicine&model=xgboost&horizon=14")
+        assert fc_xgb.status_code == 200
+        assert len(fc_xgb.json()["forward_forecast"]) == 14
+
+        cap_xgb = client.get("/api/v1/capacity?model=xgboost")
+        assert cap_xgb.status_code == 200
+        assert len(cap_xgb.json()["items"]) == 84
+
+        bench = client.get("/api/v1/models/benchmarks")
+        assert bench.status_code == 200
+        assert "selection" in bench.json()
+        assert bench.json()["selection"].get("overall_selected_model") in {
+            "sarimax_weekly_exog",
+            "historical_average_weekday",
+            "xgboost_recursive",
+            "moving_average_7d",
+            "historical_average_global",
+        }
 
         # 1. Global date consistency across all modules
         latest_hist = date.fromisoformat(dash["latest_date"])

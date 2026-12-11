@@ -245,7 +245,10 @@ def get_forecasts(
     if key not in careflow_state.forward_forecasts:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported model {model!r}. Choose sarimax, historical_average_weekday, or moving_average_7d.",
+            detail=(
+                f"Unsupported model {model!r}. Choose sarimax, xgboost, "
+                "historical_average_weekday, or moving_average_7d."
+            ),
         )
 
     dept_hist = careflow_state.agg_df[careflow_state.agg_df["department"] == department].tail(45)
@@ -257,12 +260,17 @@ def get_forecasts(
     fwd = pd.merge(fwd, dept_future_cap, on="date", how="left")
 
     test_pred = careflow_state.test_forecasts.get(key)
+    selected_overall = careflow_state.model_selection_summary.get(
+        "overall_selected_model", "sarimax_weekly_exog"
+    )
 
     return {
         "provenance": ProvenanceNotice().model_dump(),
         "department": department,
         "model_name": model,
         "horizon": horizon,
+        "overall_selected_model": selected_overall,
+        "model_metadata": careflow_state.model_metadata.get(key, {}),
         "limitation_notice": (
             "Forecast uncertainty intervals widen with horizon and are derived from "
             "synthetic data; unmodeled external shocks are not captured."
@@ -278,6 +286,7 @@ def get_capacity_analysis(
     department: Optional[str] = Query(default=None),
     opd_multiplier: float = Query(default=1.0, ge=0.5, le=2.0),
     bed_admission_rate: float = Query(default=0.28, ge=0.05, le=0.80),
+    model: str = Query(default="sarimax"),
 ) -> dict:
     _ensure_ready()
     cap_df = careflow_state.future_capacity_df.copy()
@@ -288,9 +297,11 @@ def get_capacity_analysis(
     for d in depts:
         if d not in set(careflow_state.agg_df["department"].unique()):
             raise HTTPException(status_code=404, detail=f"Unknown department: {d}")
+        if (d, model) not in careflow_state.forward_forecasts:
+            raise HTTPException(status_code=400, detail=f"Unsupported model: {model}")
 
     fwd_df = pd.concat(
-        [careflow_state.forward_forecasts[(d, "sarimax")] for d in depts],
+        [careflow_state.forward_forecasts[(d, model)] for d in depts],
         ignore_index=True,
     )
     gaps = analyze_capacity_gaps(
@@ -376,6 +387,7 @@ def get_model_benchmarks() -> dict:
         "provenance": ProvenanceNotice().model_dump(),
         "summary": summary.where(summary.notna(), None).to_dict("records"),
         "rows": df.where(df.notna(), None).to_dict("records"),
+        "selection": careflow_state.model_selection_summary,
     }
 
 

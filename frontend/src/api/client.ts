@@ -5,6 +5,7 @@ import type {
   DashboardResponse,
   DemandResponse,
   ForecastResponse,
+  ModelSelectionSummary,
   ProvenanceNotice,
   RecommendationItem,
 } from '../types/careflow';
@@ -91,5 +92,6 @@ export const api = {
         coverage_95: number;
       }[];
       rows: BenchmarkRow[];
+      selection?: ModelSelectionSummary;
     }>('/api/v1/models/benchmarks'),
 };

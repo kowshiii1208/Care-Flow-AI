@@ -194,3 +194,94 @@ def evaluate_models_across_horizons(
         .sort_values(["department", "horizon_days", "mae"])
         .reset_index(drop=True)
     )
+
+
+def select_best_models(val_results: pd.DataFrame) -> Dict[str, object]:
+    """Select best forecasting model transparently using chronological validation metrics.
+
+    Selection criterion: lowest validation MAE (tie-breaker: lowest RMSE).
+    Never assumes any model family is superior a priori.
+    """
+    if val_results.empty:
+        raise ValueError("Cannot select models from an empty validation benchmark DataFrame.")
+
+    per_dept_horizon: List[dict] = []
+    for (dept, horizon), grp in val_results.groupby(["department", "horizon_days"]):
+        ranked = grp.sort_values(["mae", "rmse", "model_name"]).reset_index(drop=True)
+        winner = ranked.iloc[0]
+        runner_up = ranked.iloc[1] if len(ranked) > 1 else None
+        margin_mae = (
+            round(float(runner_up["mae"] - winner["mae"]), 4)
+            if runner_up is not None
+            else 0.0
+        )
+        per_dept_horizon.append(
+            {
+                "department": str(dept),
+                "horizon_days": int(horizon),
+                "selected_model": str(winner["model_name"]),
+                "val_mae": float(winner["mae"]),
+                "val_rmse": float(winner["rmse"]),
+                "val_mape_pct": (
+                    float(winner["mape_pct"]) if pd.notna(winner["mape_pct"]) else None
+                ),
+                "runner_up_model": str(runner_up["model_name"]) if runner_up is not None else None,
+                "mae_margin_over_runner_up": margin_mae,
+                "reason": (
+                    f"Lowest chronological validation MAE ({float(winner['mae']):.3f}) "
+                    f"at {int(horizon)}d horizon"
+                    + (
+                        f", beating {runner_up['model_name']} ({float(runner_up['mae']):.3f}) by {margin_mae:.3f}"
+                        if runner_up is not None
+                        else ""
+                    )
+                ),
+            }
+        )
+
+    # Overall mean validation performance across departments & horizons
+    overall_ranked = (
+        val_results.groupby("model_name", as_index=False)[
+            ["mae", "rmse", "mape_pct", "coverage_80", "coverage_95"]
+        ]
+        .mean()
+        .sort_values(["mae", "rmse", "model_name"])
+        .reset_index(drop=True)
+    )
+    overall_winner = overall_ranked.iloc[0]
+    overall_runner = overall_ranked.iloc[1] if len(overall_ranked) > 1 else None
+
+    # Per-department overall (averaged across evaluated horizons)
+    dept_overall: List[dict] = []
+    for dept, grp in val_results.groupby("department"):
+        ranked_dept = (
+            grp.groupby("model_name", as_index=False)[["mae", "rmse", "mape_pct"]]
+            .mean()
+            .sort_values(["mae", "rmse", "model_name"])
+            .reset_index(drop=True)
+        )
+        w = ranked_dept.iloc[0]
+        r = ranked_dept.iloc[1] if len(ranked_dept) > 1 else None
+        dept_overall.append(
+            {
+                "department": str(dept),
+                "selected_model": str(w["model_name"]),
+                "mean_val_mae": round(float(w["mae"]), 4),
+                "mean_val_rmse": round(float(w["rmse"]), 4),
+                "runner_up_model": str(r["model_name"]) if r is not None else None,
+                "runner_up_mae": round(float(r["mae"]), 4) if r is not None else None,
+            }
+        )
+
+    return {
+        "selection_criterion": "Chronological validation MAE (tie-breaker: validation RMSE)",
+        "overall_selected_model": str(overall_winner["model_name"]),
+        "overall_mean_val_mae": round(float(overall_winner["mae"]), 4),
+        "overall_mean_val_rmse": round(float(overall_winner["rmse"]), 4),
+        "overall_runner_up": (
+            str(overall_runner["model_name"]) if overall_runner is not None else None
+        ),
+        "overall_ranking": overall_ranked.round(4).where(overall_ranked.notna(), None).to_dict("records"),
+        "per_department": dept_overall,
+        "per_department_horizon": per_dept_horizon,
+    }

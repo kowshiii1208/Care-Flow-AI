@@ -22,6 +22,7 @@ import type {
   DashboardResponse,
   DemandResponse,
   ForecastResponse,
+  ModelSelectionSummary,
   RecommendationItem,
 } from './types/careflow';
 
@@ -77,7 +78,9 @@ export default function App() {
       coverage_95: number;
     }[];
     rows: BenchmarkRow[];
+    selection?: ModelSelectionSummary;
   } | null>(null);
+  const [benchDeptFilter, setBenchDeptFilter] = useState<string>('ALL');
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -407,6 +410,7 @@ export default function App() {
                       className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900"
                     >
                       <option value="sarimax">SARIMAX (Weekly + Calendar Exog)</option>
+                      <option value="xgboost">XGBoost (Recursive Lag + Calendar)</option>
                       <option value="historical_average_weekday">Historical Average (Weekday)</option>
                       <option value="moving_average_7d">Moving Average (7-Day)</option>
                     </select>
@@ -434,6 +438,14 @@ export default function App() {
                         {forecast.department} — Historical Visits &amp; {forecast.horizon}-Day Forecast
                       </h2>
                       <p className="text-xs text-slate-500">{forecast.limitation_notice}</p>
+                      {forecast.overall_selected_model && (
+                        <p className="mt-1 text-[11px] text-slate-600">
+                          Validation-selected overall model: <span className="font-mono font-semibold">{forecast.overall_selected_model}</span>
+                          {forecast.model_metadata && typeof forecast.model_metadata.strategy === 'string' && (
+                            <> · Active strategy: <span className="font-mono">{forecast.model_metadata.strategy}</span></>
+                          )}
+                        </p>
+                      )}
                     </div>
                     <div className="flex items-center gap-3 text-xs text-slate-600">
                       <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-teal-700 inline-block" /> Actual</span>
@@ -758,6 +770,34 @@ export default function App() {
                 </div>
               </div>
 
+              {benchmarks.selection?.overall_selected_model && (
+                <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900">
+                        Transparent Validation Model Selection: <span className="font-mono text-teal-800">{benchmarks.selection.overall_selected_model}</span>
+                      </h3>
+                      <p className="text-xs text-slate-600">
+                        {benchmarks.selection.selection_criterion} · Mean Val MAE {benchmarks.selection.overall_mean_val_mae?.toFixed(3)} · Runner-up: <span className="font-mono">{benchmarks.selection.overall_runner_up}</span>
+                      </p>
+                    </div>
+                  </div>
+                  {benchmarks.selection.per_department && benchmarks.selection.per_department.length > 0 && (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {benchmarks.selection.per_department.map((item) => (
+                        <div key={item.department} className="rounded-lg border border-teal-200/80 bg-white px-3 py-2 text-xs">
+                          <div className="font-semibold text-slate-900">{item.department}</div>
+                          <div className="font-mono text-[11px] text-teal-800">{item.selected_model}</div>
+                          <div className="text-[11px] text-slate-500">
+                            Val MAE {item.mean_val_mae.toFixed(2)} (runner-up {item.runner_up_model}: {item.runner_up_mae?.toFixed(2)})
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold">Mean Benchmark Summary Across Departments</h3>
@@ -794,7 +834,14 @@ export default function App() {
                         .filter((r) => r.horizon_days === benchHorizon)
                         .map((r, idx) => (
                           <tr key={r.model_name} className={idx === 0 ? 'bg-teal-50/50' : ''}>
-                            <td className="py-2 pr-3 font-mono font-medium">{r.model_name}</td>
+                            <td className="py-2 pr-3 font-mono font-medium">
+                              {r.model_name}
+                              {benchmarks.selection?.overall_selected_model === r.model_name && (
+                                <span className="ml-2 rounded bg-teal-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-teal-800">
+                                  Val Winner
+                                </span>
+                              )}
+                            </td>
                             <td className="py-2 px-3 text-right font-mono">{r.mae.toFixed(3)}</td>
                             <td className="py-2 px-3 text-right font-mono">{r.rmse.toFixed(3)}</td>
                             <td className="py-2 px-3 text-right font-mono">
@@ -802,6 +849,67 @@ export default function App() {
                             </td>
                             <td className="py-2 px-3 text-right font-mono">{(r.coverage_80 * 100).toFixed(1)}%</td>
                             <td className="py-2 pl-3 text-right font-mono">{(r.coverage_95 * 100).toFixed(1)}%</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">Department-Wise Held-Out Benchmark ({benchHorizon}d Horizon)</h3>
+                  <select
+                    value={benchDeptFilter}
+                    onChange={(e) => setBenchDeptFilter(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-900"
+                  >
+                    <option value="ALL">All Departments</option>
+                    {departments.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="overflow-x-auto max-h-96">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 bg-white border-b border-slate-200 text-slate-500">
+                      <tr>
+                        <th className="py-2 pr-3">Department</th>
+                        <th className="py-2 px-3">Model</th>
+                        <th className="py-2 px-3 text-right">MAE</th>
+                        <th className="py-2 px-3 text-right">RMSE</th>
+                        <th className="py-2 px-3 text-right">MAPE %</th>
+                        <th className="py-2 px-3 text-right">80% Cov</th>
+                        <th className="py-2 pl-3 text-right">95% Cov</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {benchmarks.rows
+                        .filter(
+                          (r) =>
+                            r.horizon_days === benchHorizon &&
+                            (benchDeptFilter === 'ALL' || r.department === benchDeptFilter)
+                        )
+                        .map((r) => (
+                          <tr key={`${r.department}-${r.model_name}-${r.horizon_days}`} className={r.selected_on_val ? 'bg-teal-50/40' : ''}>
+                            <td className="py-1.5 pr-3 font-medium text-slate-900">{r.department}</td>
+                            <td className="py-1.5 px-3 font-mono">
+                              {r.model_name}
+                              {r.selected_on_val && (
+                                <span className="ml-1.5 rounded bg-teal-100 px-1 py-0.5 font-sans text-[10px] font-semibold text-teal-800">
+                                  Val Selected
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-1.5 px-3 text-right font-mono">{r.mae.toFixed(2)}</td>
+                            <td className="py-1.5 px-3 text-right font-mono">{r.rmse.toFixed(2)}</td>
+                            <td className="py-1.5 px-3 text-right font-mono">
+                              {r.mape_pct !== null ? `${r.mape_pct.toFixed(2)}%` : 'N/A'}
+                            </td>
+                            <td className="py-1.5 px-3 text-right font-mono">{(r.coverage_80 * 100).toFixed(1)}%</td>
+                            <td className="py-1.5 pl-3 text-right font-mono">{(r.coverage_95 * 100).toFixed(1)}%</td>
                           </tr>
                         ))}
                     </tbody>

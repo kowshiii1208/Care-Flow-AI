@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from datetime import date, timedelta
 from pathlib import Path
@@ -18,6 +19,7 @@ from app.forecasting.baselines import (
 )
 from app.forecasting.evaluation import chronological_split
 from app.forecasting.sarimax_model import SarimaxForecaster
+from app.forecasting.xgboost_model import XGBoostForecaster
 from app.forecasting.synthetic_data import (
     SyntheticDataConfig,
     _default_holidays,
@@ -38,6 +40,7 @@ from app.services.capacity_engine import (
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATA_CSV = PROJECT_ROOT / "data" / "synthetic" / "hospital_demand_synthetic.csv"
 DEFAULT_BENCH_CSV = PROJECT_ROOT / "data" / "synthetic" / "forecast_benchmark_results.csv"
+DEFAULT_SELECTION_JSON = PROJECT_ROOT / "data" / "synthetic" / "model_selection_summary.json"
 
 
 def _build_future_exog_frame(start_date: date, horizon: int) -> pd.DataFrame:
@@ -68,8 +71,10 @@ class CareFlowState:
         self.raw_df: pd.DataFrame = pd.DataFrame()
         self.agg_df: pd.DataFrame = pd.DataFrame()
         self.benchmarks_df: pd.DataFrame = pd.DataFrame()
+        self.model_selection_summary: Dict[str, object] = {}
         self.forward_forecasts: Dict[tuple[str, str], pd.DataFrame] = {}
         self.test_forecasts: Dict[tuple[str, str], pd.DataFrame] = {}
+        self.model_metadata: Dict[tuple[str, str], Dict[str, object]] = {}
         self.future_capacity_df: pd.DataFrame = pd.DataFrame()
         self.forward_gaps: List[CapacityGapResult] = []
         self.test_false_alarm_summary: Dict[str, object] = {}
@@ -98,11 +103,19 @@ class CareFlowState:
             self.agg_df = aggregate_department_demand(self.raw_df)
             self.forward_forecasts = {}
             self.test_forecasts = {}
+            self.model_metadata = {}
 
             if DEFAULT_BENCH_CSV.exists():
                 self.benchmarks_df = pd.read_csv(DEFAULT_BENCH_CSV)
             else:
                 self.benchmarks_df = pd.DataFrame()
+
+            if DEFAULT_SELECTION_JSON.exists():
+                self.model_selection_summary = json.loads(
+                    DEFAULT_SELECTION_JSON.read_text(encoding="utf-8")
+                )
+            else:
+                self.model_selection_summary = {}
 
             dept_cfgs = {d.name: d for d in default_department_configs()}
             slots_map = default_slots_per_staff_map()
@@ -150,10 +163,11 @@ class CareFlowState:
                         }
                     )
 
-                # Fit all 3 models on full history for forward 14-day planning forecasts
+                # Fit all 4 model families on full history for forward 14-day planning forecasts
                 sarimax = SarimaxForecaster(order=(1, 1, 1), seasonal_order=(1, 0, 1, 7)).fit(dept_df)
                 wk_avg = HistoricalAverageForecaster(mode="weekday").fit(dept_df)
                 ma_7 = MovingAverageForecaster(window=7).fit(dept_df)
+                xgb = XGBoostForecaster(random_state=42).fit(dept_df)
 
                 f_sarimax = sarimax.predict(14, future_df=future_exog_df)
                 self.forward_forecasts[(dept, "sarimax")] = f_sarimax
@@ -163,6 +177,19 @@ class CareFlowState:
                 self.forward_forecasts[(dept, "moving_average_7d")] = ma_7.predict(
                     14, future_df=future_exog_df
                 )
+                self.forward_forecasts[(dept, "xgboost")] = xgb.predict(
+                    14, future_df=future_exog_df
+                )
+                self.model_metadata[(dept, "sarimax")] = {
+                    "strategy": "state_space_sarimax",
+                    "order": list(sarimax.order),
+                    "seasonal_order": list(sarimax.seasonal_order),
+                }
+                self.model_metadata[(dept, "xgboost")] = {
+                    "strategy": xgb.strategy,
+                    "best_params": xgb.best_params_,
+                    "internal_val_mae": xgb.val_mae_,
+                }
                 all_forward_sarimax.append(f_sarimax)
 
                 # Out-of-sample 14-day test window for historical-vs-predicted & false-alarm tracking
@@ -186,9 +213,15 @@ class CareFlowState:
                         .fit(train_val)
                         .predict(h_len, future_df=test_slice)
                     )
+                    t_xgb = (
+                        XGBoostForecaster(random_state=42)
+                        .fit(train_val)
+                        .predict(h_len, future_df=test_slice)
+                    )
                     self.test_forecasts[(dept, "sarimax")] = t_sarimax
                     self.test_forecasts[(dept, "historical_average_weekday")] = t_wk
                     self.test_forecasts[(dept, "moving_average_7d")] = t_ma
+                    self.test_forecasts[(dept, "xgboost")] = t_xgb
                     all_test_sarimax.append(t_sarimax)
                     test_actuals_list.append(test_slice)
 

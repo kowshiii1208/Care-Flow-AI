@@ -103,6 +103,8 @@ export interface ForecastResponse {
   department: string;
   model_name: string;
   horizon: number;
+  overall_selected_model?: string;
+  model_metadata?: Record<string, unknown>;
   limitation_notice: string;
   history: { date: string; patient_count: number; opd_capacity: number }[];
   forward_forecast: ForecastPoint[];
@@ -135,4 +137,21 @@ export interface BenchmarkRow {
   mape_pct: number | null;
   coverage_80: number;
   coverage_95: number;
+  selected_on_val?: boolean;
+}
+
+export interface ModelSelectionSummary {
+  selection_criterion?: string;
+  overall_selected_model?: string;
+  overall_mean_val_mae?: number;
+  overall_mean_val_rmse?: number;
+  overall_runner_up?: string;
+  per_department?: {
+    department: string;
+    selected_model: string;
+    mean_val_mae: number;
+    mean_val_rmse: number;
+    runner_up_model?: string;
+    runner_up_mae?: number;
+  }[];
 }
